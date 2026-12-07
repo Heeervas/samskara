@@ -220,28 +220,6 @@ test('importZenith preserves Zenith card IDs and skips duplicates', async () => 
   }
 });
 
-test('settings from when the tool was called engram still apply, and either name can switch projects off', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'samsk-legacy-env-'));
-  const run = (args, env) =>
-    execFileAsync(process.execPath, [BIN, ...args], { cwd: root, env: { PATH: process.env.PATH, HOME: root, ...env } });
-  const addTo = (scope) => ['add', '--kind', 'lesson', '--scope', scope, '--rule', `A ${scope} rule.`];
-
-  try {
-    await mkdir(join(root, '.git'));
-    const { stdout } = await run(addTo('global'), { ENGRAM_GLOBAL_DIR: join(root, 'old-setting') });
-    assert.ok(stdout.includes(join(root, 'old-setting', 'lessons.md')));
-
-    for (const env of [
-      { ENGRAM_ALLOW_PROJECT: '0', SAMSK_ALLOW_PROJECT: '1' },
-      { SAMSK_ALLOW_PROJECT: '0', ENGRAM_ALLOW_PROJECT: '1' },
-    ]) {
-      await assert.rejects(run(addTo('project'), env), /disabled in this runtime/);
-    }
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
 test('CLI smoke test respects HERMES_PROFILE env var', async () => {
   const f = await fixture();
 
@@ -293,7 +271,7 @@ test('CLI search accepts positional words or --query, but not both', async (t) =
 test('CLI --version and -v print the Samskara version', async () => {
   for (const flag of ['--version', '-v']) {
     const { stdout } = await execFileAsync(process.execPath, [BIN, flag]);
-    assert.equal(stdout, 'samsk 0.3.0\n');
+    assert.equal(stdout, 'samsk 0.4.0\n');
   }
 });
 
@@ -395,7 +373,7 @@ test('samsk mcp stdio JSON-RPC server enforces SAMSK_ALLOW_PROJECT=0 and execute
       .map((l) => JSON.parse(l));
 
     assert.equal(lines.length, 6);
-    assert.deepEqual(lines[0].result.serverInfo, { name: 'samsk', version: '0.3.0' });
+    assert.deepEqual(lines[0].result.serverInfo, { name: 'samsk', version: '0.4.0' });
     assert.equal(lines[1].result.tools.length, 7);
 
     const added = JSON.parse(lines[2].result.content[0].text);

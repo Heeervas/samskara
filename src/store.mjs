@@ -104,27 +104,22 @@ async function exists(path) {
   }
 }
 
-/** SAMSK_<name>, else ENGRAM_<name>: the name this setting had when the tool was called engram. */
-function setting(name) {
-  return process.env[`SAMSK_${name}`] ?? process.env[`ENGRAM_${name}`];
-}
-
 export function projectScopeAllowed(options = {}) {
   if (options.allowProject !== undefined) {
     return Boolean(options.allowProject);
   }
 
-  return process.env.SAMSK_ALLOW_PROJECT !== '0' && process.env.ENGRAM_ALLOW_PROJECT !== '0';
+  return process.env.SAMSK_ALLOW_PROJECT !== '0';
 }
 
 export function resolveEnvPaths(options = {}) {
   const home = options.home ?? homedir();
   const agentsHome = options.agentsHome ?? process.env.AGENTS_HOME ?? join(home, '.agents');
-  const globalDir = options.globalDir ?? setting('GLOBAL_DIR') ?? join(agentsHome, 'memory');
-  const agentsDir = options.agentsDir ?? setting('AGENTS_DIR') ?? join(agentsHome, 'agents');
+  const globalDir = options.globalDir ?? process.env.SAMSK_GLOBAL_DIR ?? join(agentsHome, 'memory');
+  const agentsDir = options.agentsDir ?? process.env.SAMSK_AGENTS_DIR ?? join(agentsHome, 'agents');
   const rawProfile =
     options.profile ??
-    setting('PROFILE') ??
+    process.env.SAMSK_PROFILE ??
     process.env.HERMES_PROFILE ??
     process.env.AGENT_PROFILE ??
     undefined;
@@ -174,7 +169,7 @@ async function mainCheckoutOf(found, realHome) {
 
 /** SAMSK_PROJECT_CONFINEMENT_ROOT when set, else undefined. */
 function confinementRootSetting() {
-  return setting('PROJECT_CONFINEMENT_ROOT')?.trim() || undefined;
+  return process.env.SAMSK_PROJECT_CONFINEMENT_ROOT?.trim() || undefined;
 }
 
 /**
@@ -358,7 +353,7 @@ async function readBounded(path, limit = FILE_BYTES) {
 
 async function writeAtomic(path, content) {
   await mkdir(dirname(path), { recursive: true });
-  const temp = join(dirname(path), `.engram-${randomUUID()}.tmp`);
+  const temp = join(dirname(path), `.samsk-${randomUUID()}.tmp`);
 
   try {
     const handle = await open(temp, 'wx', 0o600);
@@ -382,8 +377,7 @@ async function writeAtomic(path, content) {
 
 async function withLock(dir, fn) {
   await mkdir(dir, { recursive: true });
-  // The tool used to be called engram. Keep this name: older builds sharing the folder take the same lock.
-  const lockPath = join(dir, '.engram.lock');
+  const lockPath = join(dir, '.samsk.lock');
   const deadline = Date.now() + LOCK_WAIT_MS;
   let handle;
 
@@ -440,7 +434,7 @@ function assertNoConflictMarkers(text, path) {
 }
 
 function actorFrom(options, env) {
-  const raw = options.author ?? setting('AUTHOR');
+  const raw = options.author ?? process.env.SAMSK_AUTHOR;
   const author = typeof raw === 'string' && raw.trim() ? field(raw, 120) : 'unknown';
 
   return {
@@ -752,7 +746,7 @@ function withWarnings(result, warnings) {
 
 async function assertProjectMemoryPath(projectDir) {
   const projectMemDir = join(projectDir, '.agents', 'memory');
-  const rawConfine = setting('PROJECT_CONFINEMENT_ROOT')?.trim();
+  const rawConfine = process.env.SAMSK_PROJECT_CONFINEMENT_ROOT?.trim();
   const confinementRoot = rawConfine ? resolve(rawConfine) : projectDir;
 
   if ((await lstat(projectDir)).isSymbolicLink()) {

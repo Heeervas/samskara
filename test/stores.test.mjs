@@ -592,7 +592,7 @@ test('R1-4a a profile folder that is a symlink is refused before any lock or his
       addCard({ kind: 'lesson', scope: 'profile', rule: 'Into an aliased folder.' }, { ...f.opts, profile: 'work' }),
       /symlink/i,
     );
-    await assert.rejects(readFile(join(elsewhere, '.engram.lock'), 'utf8'), { code: 'ENOENT' });
+    await assert.rejects(readFile(join(elsewhere, '.samsk.lock'), 'utf8'), { code: 'ENOENT' });
     await assert.rejects(readFile(join(elsewhere, 'history.jsonl'), 'utf8'), { code: 'ENOENT' });
     await assert.rejects(contextMemory({ ...f.opts, profile: 'work' }), /symlink/i);
   } finally {
@@ -926,7 +926,7 @@ test('R2-1c a shareable-only update rechecks visibility on the card re-read unde
   try {
     const card = await addCard(profileLesson('Shareable now, private soon.', { shareable: true }), work(f));
     const dir = join(f.globalDir, 'profiles', 'work');
-    const lock = join(dir, '.engram.lock');
+    const lock = join(dir, '.samsk.lock');
     await writeFile(lock, 'held by a test\n');
 
     const pending = updateCard(card.card.id, { rule: 'Written by the restricted caller.' }, restricted(f));

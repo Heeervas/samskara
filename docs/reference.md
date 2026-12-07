@@ -86,8 +86,6 @@ The server has no login of its own. Every client that can reach it can read and 
 - `SAMSK_ALLOW_PROJECT=0`: disables the `project` and `file` scopes (recommended for shared servers).
 - `SAMSK_PROJECT_CONFINEMENT_ROOT`: project memory must lie inside this folder.
 
-The tool was called engram before its public release. Each `SAMSK_*` setting falls back to its old `ENGRAM_*` name, and `0` in either `ALLOW_PROJECT` setting disables project scopes. The lock file is still `.engram.lock`, so old and new versions can share a memory folder safely.
-
 ## Commands
 
 ```sh
