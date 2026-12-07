@@ -1,0 +1,5 @@
+/node_modules/
+/tasks/
+/.worktrees/
+/.agents/memory/
+*.tgz
