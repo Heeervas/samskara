@@ -271,7 +271,7 @@ test('CLI search accepts positional words or --query, but not both', async (t) =
 test('CLI --version and -v print the Samskara version', async () => {
   for (const flag of ['--version', '-v']) {
     const { stdout } = await execFileAsync(process.execPath, [BIN, flag]);
-    assert.equal(stdout, 'samsk 0.4.0\n');
+    assert.equal(stdout, 'samsk 0.5.0\n');
   }
 });
 
@@ -373,7 +373,7 @@ test('samsk mcp stdio JSON-RPC server enforces SAMSK_ALLOW_PROJECT=0 and execute
       .map((l) => JSON.parse(l));
 
     assert.equal(lines.length, 6);
-    assert.deepEqual(lines[0].result.serverInfo, { name: 'samsk', version: '0.4.0' });
+    assert.deepEqual(lines[0].result.serverInfo, { name: 'samsk', version: '0.5.0' });
     assert.equal(lines[1].result.tools.length, 7);
 
     const added = JSON.parse(lines[2].result.content[0].text);

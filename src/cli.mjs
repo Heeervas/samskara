@@ -22,7 +22,7 @@ import {
   updateCard,
 } from './store.mjs';
 
-const VERSION = '0.4.0'; // Matches the MCP server version in mcp.mjs.
+const VERSION = '0.5.0'; // Matches the MCP server version in mcp.mjs.
 
 const COMMAND_HELP = {
   context: {

@@ -59,6 +59,14 @@ import {
 } from './meta.mjs';
 import { buildIndex, indexCard, resolveShortId, sectionOf } from './index-view.mjs';
 import { likelyTypoOf } from './similar.mjs';
+import {
+  appendUsage,
+  GRADUATION_MIN_OPENS,
+  graduationHintFor,
+  readUsage,
+  shouldEmitGraduationHint,
+  usagePath,
+} from './usage.mjs';
 
 const FILE_BYTES = 128 * 1024;
 const READ_HARD_BYTES = 4 * 1024 * 1024;
@@ -1625,6 +1633,111 @@ export async function getCard(id, options = {}) {
   return (await getCards([id], options))[0];
 }
 
+async function ensureUsageIgnored(dir, bucket, projectDir) {
+  const filePath = usagePath(dir);
+  const ignoreRoot = historyIgnoreRoot(bucket, projectDir);
+  const confinement = ignoreRoot ? confinementRootSetting() : undefined;
+  const root = ignoreRoot ?? (await findCheckoutRoot(dirname(filePath)));
+
+  if (!root) {
+    return true;
+  }
+
+  // Always write an exact anchored entry into info/exclude rather than trusting
+  // loose suffix matches in .gitignore (e.g. `logs/usage.jsonl`).
+  const excluded = ignoreRoot
+    ? await excludeInOwningCheckout(filePath, ignoreRoot)
+    : await ensureLocallyIgnored(filePath, root, confinement);
+
+  if (excluded === 'no-git') {
+    return true;
+  }
+
+  if (excluded !== 'added' && excluded !== 'present') {
+    return false;
+  }
+
+  const state = ignoreRoot
+    ? await historyIgnoreState(filePath, ignoreRoot)
+    : await localIgnoreState(filePath, root, confinement);
+
+  return state === 'ignored';
+}
+
+/**
+ * Record best-effort read telemetry in each store's local `usage.jsonl` sidecar
+ * and return graduation hints keyed by `<bucket>\0<id>` for active lessons
+ * that crossed the threshold outside cooldown. Never fails `getCards`.
+ */
+async function recordCardOpens(state, resolvedCards, nowMs) {
+  const hints = new Map();
+  const storeByBucket = new Map(state.stores.map((store) => [store.bucket, store]));
+  const distinctByBucket = new Map();
+
+  for (const card of resolvedCards) {
+    const bucket = bucketOfRecord(card);
+    let bucketCards = distinctByBucket.get(bucket);
+
+    if (!bucketCards) {
+      bucketCards = new Map();
+      distinctByBucket.set(bucket, bucketCards);
+    }
+
+    if (!bucketCards.has(card.id)) {
+      bucketCards.set(card.id, card);
+    }
+  }
+
+  for (const [bucket, bucketCards] of distinctByBucket) {
+    const store = storeByBucket.get(bucket);
+
+    if (!store) {
+      continue;
+    }
+
+    try {
+      // Resolve parent symlinks so checkout discovery checks the real target repo.
+      const canonicalDir = await realpath(store.dir);
+      const safeToWrite = await ensureUsageIgnored(canonicalDir, bucket, state.projectDir);
+
+      if (!safeToWrite) {
+        continue;
+      }
+
+      const usage = await readUsage(canonicalDir);
+      const records = [];
+      const pendingHints = [];
+
+      for (const [id, card] of bucketCards) {
+        const prev = usage.byId.get(id);
+        const opens = (prev?.opens ?? 0) + 1;
+
+        records.push({ t: 'o', id, ts: nowMs });
+
+        if (shouldEmitGraduationHint(card, opens, prev?.lastHintAt ?? null, nowMs)) {
+          const hint = graduationHintFor(card, opens);
+
+          if (hint) {
+            records.push({ t: 'h', id, ts: nowMs });
+            pendingHints.push([`${bucket}\0${id}`, hint]);
+          }
+        }
+      }
+
+      // Only emit graduation hints when the cooldown record persisted, so read-only stores cannot spam.
+      if (await appendUsage(canonicalDir, records)) {
+        for (const [key, hint] of pendingHints) {
+          hints.set(key, hint);
+        }
+      }
+    } catch {
+      // Telemetry is strictly best-effort and must never fail reads.
+    }
+  }
+
+  return hints;
+}
+
 /** Several cards in the order asked, each as `getCard` returns it. */
 export async function getCards(ids, options = {}) {
   if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_GET_IDS) {
@@ -1632,8 +1745,17 @@ export async function getCards(ids, options = {}) {
   }
 
   const state = await loadAll(options);
+  const resolved = ids.map((id) => findVisibleCard(state, id));
+  const nowMs = options.nowMs ?? Date.now();
+  const hints =
+    options.onlyShareableProfile === true ? new Map() : await recordCardOpens(state, resolved, nowMs);
 
-  return ids.map((id) => cardWithMeta(state, findVisibleCard(state, id)));
+  return resolved.map((card) => {
+    const item = cardWithMeta(state, card);
+    const hint = hints.get(`${bucketOfRecord(card)}\0${card.id}`);
+
+    return hint ? { ...item, graduationHint: hint } : item;
+  });
 }
 
 function newCardFrom(input, { kind, scope, target }) {
@@ -2141,6 +2263,7 @@ export async function healthMemory(options = {}) {
     staleFacts,
     malformed: state.malformed,
     ...(await integrityDiagnostics(state, options)),
+    usage: await usageDiagnostics(state, active, options),
     ...sizeAndLinkDiagnostics(state, cards),
     meta: metaDiagnostics(state, cards, options),
   };
@@ -2231,6 +2354,51 @@ function sizeAndLinkDiagnostics(state, cards) {
     notices: state.notices,
     ...(state.worktree ? { worktree: state.worktree } : {}),
   };
+}
+
+async function usageDiagnostics(state, activeCards, options) {
+  if (options.onlyShareableProfile === true) {
+    return { stores: [], graduationCandidates: [] };
+  }
+
+  const stores = [];
+  const opensByKey = new Map();
+
+  for (const store of state.stores) {
+    const usage = await readUsage(store.dir);
+
+    stores.push({
+      scope: store.bucket,
+      exists: usage.exists,
+      trackedCards: usage.byId.size,
+      corrupt: usage.corrupt,
+    });
+
+    for (const [id, entry] of usage.byId) {
+      opensByKey.set(`${store.bucket}\0${id}`, entry);
+    }
+  }
+
+  const graduationCandidates = activeCards
+    .filter((card) => card.kind === 'lesson')
+    .map((card) => {
+      const entry = opensByKey.get(`${bucketOfRecord(card)}\0${card.id}`);
+
+      return entry && entry.opens >= GRADUATION_MIN_OPENS
+        ? {
+            id: card.id,
+            scope: card.target ? `${card.scope}:${card.target}` : card.scope,
+            opens: entry.opens,
+            lastOpenedAt: entry.lastOpenedAt,
+            hint: graduationHintFor(card, entry.opens),
+          }
+        : null;
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.opens - a.opens || a.id.localeCompare(b.id))
+    .slice(0, 20);
+
+  return { stores, graduationCandidates };
 }
 
 /** Shareable-only callers must not learn about private cards through write-integrity details. */
@@ -2558,6 +2726,7 @@ export async function gitSetup(options = {}) {
     path,
     changed,
     historyIgnore: await excludeInOwningCheckout(historyPath(projectMemDir), projectDir),
+    usageIgnore: await excludeInOwningCheckout(usagePath(projectMemDir), projectDir),
   };
 }
 

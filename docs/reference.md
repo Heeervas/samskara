@@ -109,3 +109,9 @@ samsk mcp [--global-dir <dir>] [--agents-dir <dir>]
 ```
 
 A first write to a profile that has no folder or agent file, and whose name looks like a misspelling of an existing one, is refused; `--create-profile` (or MCP `create_profile: true`) confirms a new profile. A distinct new profile that resembles no existing profile is allowed without `--create-profile`.
+
+## Read telemetry and graduation hints
+
+`samsk get` records distinct opened card IDs and timestamps in a local Git-ignored `usage.jsonl` sidecar beside each store's cards (never card text or queries, never touching tracked Markdown or `context --index`, and failing silently on read-only mounts or unverified Git ignore states).
+
+When an active `lesson` card reaches 5 opens, `get` adds a one-line `graduationHint` (with a best-effort 5-day cooldown recorded in `usage.jsonl` without taking the write lock): `profile` lessons suggest graduating to the bot's own `.agents/skills/`, `project`/`file` lessons suggest the project's `.agents/skills/`, and `global` lessons recommend asking the user instead of auto-promoting. `samsk health --json` reports `usage.graduationCandidates`, and `samsk git-setup` also excludes `usage.jsonl` locally.
